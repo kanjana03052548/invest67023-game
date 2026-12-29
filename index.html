@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>เกมจำลองการลงทุน</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; font-family: 'IBM Plex Sans Thai', sans-serif; }
+  body { margin: 0; background: #eef2f8; color: #14213d; }
+  main { max-width: 480px; margin: auto; padding: 16px; }
+  h1 { font-size: 1.5rem; }
+  .hidden { display: none; }
+  input, select, button { font-size: 1rem; padding: 10px; border: 1px solid #aab6cc; border-radius: 8px; }
+  input[type=number], #pid { width: 100%; }
+  input[type=checkbox] { width: 24px; height: 24px; }
+  button { width: 100%; margin-top: 12px; background: #1d4ed8; color: #fff; border: 0; font-weight: 600; }
+  button:disabled { background: #9aa6bd; }
+  .top { position: sticky; top: 0; background: #14213d; color: #fff; padding: 14px 16px; border-radius: 0 0 12px 12px; }
+  .top div { display: flex; justify-content: space-between; }
+  #left { font-size: 1.6rem; color: #6ee7a0; }
+  #left.minus { color: #ff7b7b; }
+  label { display: grid; grid-template-columns: 1fr 150px; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #ccd5e6; }
+  #msg { font-weight: 600; min-height: 1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <section id="loginPage">
+    <h1>เกมจำลองการลงทุน</h1>
+    <p id="info">กำลังเช็กสถานะ...</p>
+    <input id="pid" inputmode="numeric" maxlength="3" placeholder="รหัสผู้เล่น เช่น 001" disabled>
+    <button id="loginBtn" disabled>เข้าสู่ระบบ</button>
+    <button id="refreshBtn">รีเฟรชเช็กสถานะ</button>
+  </section>
+
+  <section id="investPage" class="hidden">
+    <div class="top">
+      <div><span>รหัสผู้เล่น</span><b id="showId"></b></div>
+      <div><span>รอบ</span><b id="showRound"></b></div>
+      <div><span>งบรอบนี้</span><b id="showBudget"></b></div>
+      <div><span>คงเหลือจัดสรร</span><b id="left"></b></div>
+    </div>
+    <div id="assets"></div>
+    <label><span>ซื้อประกัน (10,000 บาท)</span><input type="checkbox" id="ins"></label>
+    <label><span>เลขนำโชค</span><select id="num"></select></label>
+    <button id="sendBtn">ส่งแผนการลงทุน</button>
+  </section>
+
+  <p id="msg" role="status"></p>
+</main>
+
+<script>
+// ลิงก์ Apps Script ของเรา
+const API = 'https://script.google.com/macros/s/AKfycbyYfhYnQH70lFz_hYkTun3cv6sk_vrjNskImQdHxSFieA176WnT0F2_GSnm9Fpz3ZxTug/exec';
+const $ = id => document.getElementById(id);
+const money = n => n.toLocaleString('th-TH', { maximumFractionDigits: 2 });
+let game, player;
+
+for (let i = 1; i <= 10; i++) $('num').add(new Option(i, i));
+
+async function get(query = '') {
+  const res = await fetch(API + query);
+  return res.json();
+}
+
+// เช็กว่าเกมเปิดหรือปิด
+async function checkStatus() {
+  $('msg').textContent = '';
+  $('pid').disabled = $('loginBtn').disabled = true;
+  try {
+    game = await get();
+    const open = game.status === 'Open';
+    $('info').textContent = open ? 'รอบ ' + game.round + ' เปิดรับแผน' : 'ระบบปิดรับส่งแผนชั่วคราว';
+    $('pid').disabled = $('loginBtn').disabled = !open;
+  } catch (e) {
+    $('info').textContent = 'เชื่อมต่อไม่ได้ ลองกดรีเฟรช';
+  }
+}
+
+async function login() {
+  const id = $('pid').value.trim().padStart(3, '0');
+  $('loginBtn').disabled = true;
+  $('msg').textContent = 'กำลังตรวจสอบ...';
+  try {
+    await checkStatus();
+    if (game.status !== 'Open') return;
+    $('msg').textContent = 'กำลังตรวจสอบ...';
+    const r = await get('?action=login&id=' + encodeURIComponent(id));
+    if (!r.found) { $('msg').textContent = 'ไม่พบรหัสนี้ กรอกเลข 001 ถึง 100'; return; }
+
+    player = { id, budget: r.budget };
+    $('showId').textContent = id;
+    $('showRound').textContent = game.round;
+    $('showBudget').textContent = money(r.budget);
+
+    // สร้างช่องกรอกจากชื่อสินทรัพย์ในชีต
+    $('assets').innerHTML = '';
+    game.assets.forEach(name => {
+      const label = document.createElement('label');
+      const span = document.createElement('span');
+      const input = document.createElement('input');
+      span.textContent = name;
+      Object.assign(input, { type: 'number', min: 0, placeholder: '0', className: 'amount' });
+      input.oninput = update;
+      label.append(span, input);
+      $('assets').append(label);
+    });
+
+    $('loginPage').classList.add('hidden');
+    $('investPage').classList.remove('hidden');
+    $('msg').textContent = '';
+    update();
+  } catch (e) {
+    $('msg').textContent = 'เชื่อมต่อไม่ได้ ลองอีกครั้ง';
+  }
+}
+
+const amounts = () => [...document.querySelectorAll('.amount')].map(i => Number(i.value));
+
+// คำนวณเงินคงเหลือแบบทันที
+function update() {
+  const list = amounts();
+  const left = player.budget - list.reduce((a, b) => a + b, 0) - ($('ins').checked ? 10000 : 0);
+  $('left').textContent = money(left);
+  $('left').classList.toggle('minus', left < 0);
+  $('sendBtn').disabled = left < 0 || list.some(x => x < 0);
+}
+
+async function send() {
+  $('sendBtn').disabled = true;
+  $('msg').textContent = 'กำลังส่ง...';
+  try {
+    // ใช้ text/plain เพื่อไม่ให้ติด CORS กับ Apps Script
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({
+        id: player.id, round: game.round, amounts: amounts(),
+        insurance: $('ins').checked, number: Number($('num').value)
+      })
+    });
+    const r = await res.json();
+    $('msg').textContent = r.message;
+    if (r.ok) $('sendBtn').textContent = 'ส่งแล้ว';
+    else update();
+  } catch (e) {
+    $('msg').textContent = 'ไม่ทราบผลการส่ง ให้ผู้จัดเกมเช็กใน RawData ก่อนส่งใหม่';
+    update();
+  }
+}
+
+$('loginBtn').onclick = login;
+$('refreshBtn').onclick = checkStatus;
+$('ins').onchange = update;
+$('sendBtn').onclick = send;
+checkStatus();
+</script>
+</body>
+</html>

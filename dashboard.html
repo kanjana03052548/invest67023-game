@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard เกมลงทุน</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; font-family: 'IBM Plex Sans Thai', sans-serif; }
+  body { margin: 0; background: #14213d; color: #fff; }
+  main { max-width: 520px; margin: auto; padding: 16px; }
+  .hidden { display: none; }
+  input, button { font-size: 1rem; padding: 12px; border-radius: 8px; border: 0; width: 100%; margin-top: 8px; }
+  button { background: #2563eb; color: #fff; font-weight: 600; }
+  button:disabled { opacity: .5; }
+  .row { display: flex; justify-content: space-between; align-items: center; }
+  #status { padding: 4px 16px; border-radius: 99px; font-weight: 700; background: #15803d; }
+  #status.locked { background: #b91c1c; }
+  #lucky { width: 130px; height: 130px; margin: 20px auto 8px; border: 6px solid #60a5fa; border-radius: 50%; display: grid; place-items: center; font-size: 4rem; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  td, th { padding: 8px; border-bottom: 1px solid #334566; text-align: left; }
+  td:last-child, th:last-child { text-align: right; }
+  #msg { min-height: 1.5em; color: #fcd34d; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dashboard ผู้ดูแลเกม</h1>
+
+  <section id="loginBox">
+    <input type="password" id="key" placeholder="รหัสผู้ดูแล">
+    <button id="enter">เข้าสู่ Dashboard</button>
+  </section>
+
+  <section id="panel" class="hidden">
+    <div class="row"><b>รอบ <span id="round"></span></b><span id="status"></span></div>
+    <button id="toggle"></button>
+
+    <div id="lucky"></div>
+    <button id="draw">สุ่มเลขนำโชค (1–10)</button>
+
+    <h2>10 อันดับแรก</h2>
+    <table>
+      <thead><tr><th>อันดับ</th><th>รหัส</th><th>ยอดเงิน (บาท)</th></tr></thead>
+      <tbody id="top"></tbody>
+    </table>
+    <button id="refresh">ดึงคะแนนล่าสุด</button>
+  </section>
+
+  <p id="msg" role="status"></p>
+</main>
+
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbyYfhYnQH70lFz_hYkTun3cv6sk_vrjNskImQdHxSFieA176WnT0F2_GSnm9Fpz3ZxTug/exec';
+const $ = id => document.getElementById(id);
+let key = '', data;
+
+const busy = on => document.querySelectorAll('button').forEach(b => b.disabled = on);
+
+// เรียก Apps Script
+async function call(params) {
+  const res = await fetch(API + '?' + new URLSearchParams({ key, ...params }));
+  const json = await res.json();
+  if (json.error) throw new Error(json.error);
+  return json;
+}
+
+// แสดงข้อมูลบนหน้าเว็บ
+function show() {
+  const open = data.status === 'Open';
+  $('round').textContent = data.round;
+  $('status').textContent = data.status;
+  $('status').classList.toggle('locked', !open);
+  $('toggle').textContent = open ? 'ปิดรับแผน' : 'เปิดรับแผน';
+  $('lucky').textContent = data.lucky;
+
+  $('top').innerHTML = '';
+  data.top.forEach(([id, money], i) => {
+    const tr = $('top').insertRow();
+    const value = money.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    [i + 1, id, value].forEach(v => tr.insertCell().textContent = v);
+  });
+  if (!data.top.length) {
+    const cell = $('top').insertRow().insertCell();
+    cell.colSpan = 3;
+    cell.textContent = 'ยังไม่มีคะแนน';
+  }
+}
+
+async function run(params, animate) {
+  busy(true);
+  $('msg').textContent = 'กำลังโหลด...';
+  const spin = animate && setInterval(() => $('lucky').textContent = Math.floor(Math.random() * 10) + 1, 80);
+  try {
+    data = await call(params);
+    $('loginBox').classList.add('hidden');
+    $('panel').classList.remove('hidden');
+    $('msg').textContent = '';
+  } catch (e) {
+    $('msg').textContent = e.message + ' (ลองใหม่อีกครั้ง)';
+  }
+  clearInterval(spin);
+  if (data) show();
+  busy(false);
+}
+
+$('enter').onclick = () => { key = $('key').value.trim(); run({}); };
+$('toggle').onclick = () => run({ action: 'toggleStatus', value: data.status === 'Open' ? 'Locked' : 'Open' });
+$('draw').onclick = () => run({ action: 'drawLuckyNumber' }, true);
+$('refresh').onclick = () => run({});
+</script>
+</body>
+</html>
